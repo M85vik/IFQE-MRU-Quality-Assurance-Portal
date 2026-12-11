@@ -4,41 +4,45 @@ import { create } from 'zustand';
 import { fetchAllIndicators } from '../services/indicatorService';
 import apiClient from '../api/axiosConfig';
 import toast from 'react-hot-toast';
-
-const NO_SCORE_INDICATORS = ['3.1.2', '3.1.3', '3.1.5'];
+import { isDynamicScoringYear, isNoScoreIndicatorForYear } from '../utils/scoringRules';
 
 const calculateScores = (submission) => {
     let selfAssessedScore = 0;
     let reviewScore = 0;
+    const academicYear = submission?.academicYear;
+    const useDynamicRules = isDynamicScoringYear(academicYear);
+
     submission?.partB?.criteria?.forEach(criterion => {
         criterion.subCriteria?.forEach(sc => {
             sc.indicators?.forEach(ind => {
-                if (NO_SCORE_INDICATORS.includes(ind.indicatorCode)) {
+                if (isNoScoreIndicatorForYear(ind.indicatorCode, academicYear)) {
                     ind.selfAssessedScore = null;
                 }
                 let indSelf = ind.selfAssessedScore;
-                const is23 = sc.subCriteriaCode === '2.3' || ind.indicatorCode?.startsWith('2.3.');
-                if (is23) {
-                    const hasBreakdown = ind.selfAssessedScoreGovt !== undefined || 
-                                         ind.selfAssessedScoreNonGovt !== undefined || 
-                                         ind.selfAssessedScoreInstitutional !== undefined;
-                    if (hasBreakdown) {
-                        indSelf = (ind.selfAssessedScoreGovt ?? 0) + 
-                                  (ind.selfAssessedScoreNonGovt ?? 0) + 
-                                  (ind.selfAssessedScoreInstitutional ?? 0);
-                        ind.selfAssessedScore = indSelf;
-                    }
-                } else if (ind.indicatorCode === '4.2.1') {
-                    const has421Breakdown = ind.selfAssessedScoreWorkshopTraining !== undefined ||
-                                            ind.selfAssessedScoreConferences !== undefined ||
-                                            ind.selfAssessedScoreSeminar !== undefined ||
-                                            ind.selfAssessedScoreFDP !== undefined;
-                    if (has421Breakdown) {
-                        indSelf = (ind.selfAssessedScoreWorkshopTraining ?? 0) +
-                                  (ind.selfAssessedScoreConferences ?? 0) +
-                                  (ind.selfAssessedScoreSeminar ?? 0) +
-                                  (ind.selfAssessedScoreFDP ?? 0);
-                        ind.selfAssessedScore = indSelf;
+                if (useDynamicRules) {
+                    const is23 = sc.subCriteriaCode === '2.3' || ind.indicatorCode?.startsWith('2.3.');
+                    if (is23) {
+                        const hasBreakdown = ind.selfAssessedScoreGovt !== undefined || 
+                                             ind.selfAssessedScoreNonGovt !== undefined || 
+                                             ind.selfAssessedScoreInstitutional !== undefined;
+                        if (hasBreakdown) {
+                            indSelf = (ind.selfAssessedScoreGovt ?? 0) + 
+                                      (ind.selfAssessedScoreNonGovt ?? 0) + 
+                                      (ind.selfAssessedScoreInstitutional ?? 0);
+                            ind.selfAssessedScore = indSelf;
+                        }
+                    } else if (ind.indicatorCode === '4.2.1') {
+                        const has421Breakdown = ind.selfAssessedScoreWorkshopTraining !== undefined ||
+                                                ind.selfAssessedScoreConferences !== undefined ||
+                                                ind.selfAssessedScoreSeminar !== undefined ||
+                                                ind.selfAssessedScoreFDP !== undefined;
+                        if (has421Breakdown) {
+                            indSelf = (ind.selfAssessedScoreWorkshopTraining ?? 0) +
+                                      (ind.selfAssessedScoreConferences ?? 0) +
+                                      (ind.selfAssessedScoreSeminar ?? 0) +
+                                      (ind.selfAssessedScoreFDP ?? 0);
+                            ind.selfAssessedScore = indSelf;
+                        }
                     }
                 }
                 if (typeof indSelf === 'number') {
@@ -202,10 +206,12 @@ const useSubmissionStore = create((set, get) => ({
   },
 
   updateIndicatorSelfScore: (criterionCode, subCriteriaCode, indicatorCode, score, category) => {
-    if (NO_SCORE_INDICATORS.includes(indicatorCode)) return;
+    const currentSubmission = get().submission;
+    if (isNoScoreIndicatorForYear(indicatorCode, currentSubmission?.academicYear)) return;
     set((state) => {
       if (!state.submission) return {};
       const newSubmission = JSON.parse(JSON.stringify(state.submission));
+      const useDynamicRules = isDynamicScoringYear(newSubmission.academicYear);
       const indicator = newSubmission.partB.criteria
           .find(c => c.criteriaCode === criterionCode)?.subCriteria
           .find(sc => sc.subCriteriaCode === subCriteriaCode)?.indicators
@@ -232,8 +238,8 @@ const useSubmissionStore = create((set, get) => ({
           indicator.selfAssessedScore = parsedScore;
         }
 
-        const is23 = subCriteriaCode === '2.3' || indicator.indicatorCode?.startsWith('2.3.');
-        const is421 = indicator.indicatorCode === '4.2.1';
+        const is23 = useDynamicRules && (subCriteriaCode === '2.3' || indicator.indicatorCode?.startsWith('2.3.'));
+        const is421 = useDynamicRules && indicator.indicatorCode === '4.2.1';
         if (is23) {
           const g = indicator.selfAssessedScoreGovt;
           const ng = indicator.selfAssessedScoreNonGovt;

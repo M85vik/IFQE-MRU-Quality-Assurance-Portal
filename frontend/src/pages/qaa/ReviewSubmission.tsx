@@ -9,6 +9,7 @@ import { Download, FileText, MessageSquare, CheckCircle, AlertTriangle, Eye } fr
 import apiClient from '../../api/axiosConfig';
 import toast from 'react-hot-toast';
 import FilePreviewModal from '../../components/shared/FilePreviewModal';
+import { getIndicatorMaxScore, isDynamicScoringYear, isNoScoreIndicatorForYear } from '../../utils/scoringRules';
 
 interface Indicator {
     indicatorCode: string;
@@ -69,15 +70,6 @@ const SaveStatusIndicator = ({ status }: { status: 'idle' | 'saving' | 'saved' |
     );
 };
 
-// Indicators that are NOT out of 4
-const INDICATOR_MAX_SCORES: Record<string, number> = {
-  '2.3.1': 12,
-  '2.3.2': 12,
-  '2.3.3': 12,
-  '2.3.4': 12,
-  '4.2.1': 16,
-};
-
 /**
  * Natural numeric sort comparator for codes like "3.1", "3.2", ..., "3.10".
  * Uses localeCompare with numeric option so "3.10" comes after "3.9" (not after "3.1").
@@ -86,52 +78,51 @@ const INDICATOR_MAX_SCORES: Record<string, number> = {
 const naturalCodeCompare = (a: string, b: string): number =>
     a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
-// Indicators with no department self-assessed score (qualitative metrics)
-const NO_SCORE_INDICATORS = ['3.1.2', '3.1.3', '3.1.5'];
-
 /**
  * Get effective department claimed score for an indicator, matching submissionStore logic:
- * - Excludes qualitative indicators (3.1.2, 3.1.3, 3.1.5)
- * - Sums Govt + Non-Govt + Institutional for 2.3.x (Max 12)
- * - Sums W/T + Conferences + Seminar + FDP for 4.2.1 (Max 16)
- * - Otherwise returns selfAssessedScore
+ * - For 2025-2026+: excludes qualitative indicators (3.1.2, 3.1.3, 3.1.5),
+ *   sums Govt + Non-Govt + Institutional for 2.3.x (Max 12),
+ *   sums W/T + Conferences + Seminar + FDP for 4.2.1 (Max 16)
+ * - For legacy years (< 2025-2026): returns selfAssessedScore directly
  */
-export const getIndicatorDeptScore = (ind: Indicator): number | null => {
-    if (NO_SCORE_INDICATORS.includes(ind.indicatorCode)) {
+export const getIndicatorDeptScore = (ind: Indicator, academicYear?: string): number | null => {
+    if (isNoScoreIndicatorForYear(ind.indicatorCode, academicYear)) {
         return null;
     }
-    const is23 = ind.indicatorCode?.startsWith('2.3.');
-    if (is23) {
-        const hasBreakdown = ind.selfAssessedScoreGovt != null || 
-                             ind.selfAssessedScoreNonGovt != null || 
-                             ind.selfAssessedScoreInstitutional != null;
-        if (hasBreakdown) {
-            return (ind.selfAssessedScoreGovt ?? 0) + 
-                   (ind.selfAssessedScoreNonGovt ?? 0) + 
-                   (ind.selfAssessedScoreInstitutional ?? 0);
-        }
-    } else if (ind.indicatorCode === '4.2.1') {
-        const has421Breakdown = ind.selfAssessedScoreWorkshopTraining != null ||
-                                ind.selfAssessedScoreConferences != null ||
-                                ind.selfAssessedScoreSeminar != null ||
-                                ind.selfAssessedScoreFDP != null;
-        if (has421Breakdown) {
-            return (ind.selfAssessedScoreWorkshopTraining ?? 0) +
-                   (ind.selfAssessedScoreConferences ?? 0) +
-                   (ind.selfAssessedScoreSeminar ?? 0) +
-                   (ind.selfAssessedScoreFDP ?? 0);
+    if (isDynamicScoringYear(academicYear)) {
+        const is23 = ind.indicatorCode?.startsWith('2.3.');
+        if (is23) {
+            const hasBreakdown = ind.selfAssessedScoreGovt != null || 
+                                 ind.selfAssessedScoreNonGovt != null || 
+                                 ind.selfAssessedScoreInstitutional != null;
+            if (hasBreakdown) {
+                return (ind.selfAssessedScoreGovt ?? 0) + 
+                       (ind.selfAssessedScoreNonGovt ?? 0) + 
+                       (ind.selfAssessedScoreInstitutional ?? 0);
+            }
+        } else if (ind.indicatorCode === '4.2.1') {
+            const has421Breakdown = ind.selfAssessedScoreWorkshopTraining != null ||
+                                    ind.selfAssessedScoreConferences != null ||
+                                    ind.selfAssessedScoreSeminar != null ||
+                                    ind.selfAssessedScoreFDP != null;
+            if (has421Breakdown) {
+                return (ind.selfAssessedScoreWorkshopTraining ?? 0) +
+                       (ind.selfAssessedScoreConferences ?? 0) +
+                       (ind.selfAssessedScoreSeminar ?? 0) +
+                       (ind.selfAssessedScoreFDP ?? 0);
+            }
         }
     }
     return typeof ind.selfAssessedScore === 'number' ? ind.selfAssessedScore : null;
 };
 
 /** Calculate criteria-wise scores (dept claimed + reviewer awarded). Pure function, no side-effects. */
-const calcCriterionScores = (criterion: Criterion) => {
+const calcCriterionScores = (criterion: Criterion, academicYear?: string) => {
     let deptTotal = 0;
     let reviewTotal = 0;
     criterion.subCriteria.forEach(sc => {
         sc.indicators.forEach(ind => {
-            const deptScore = getIndicatorDeptScore(ind);
+            const deptScore = getIndicatorDeptScore(ind, academicYear);
             if (typeof deptScore === 'number') deptTotal += deptScore;
             if (typeof ind.reviewScore === 'number') reviewTotal += ind.reviewScore;
         });
@@ -183,7 +174,7 @@ const ReviewSubmission: React.FC = () => {
                 let scDept = 0;
                 let scReview = 0;
                 sc.indicators?.forEach((ind: any) => {
-                    const dScore = getIndicatorDeptScore(ind);
+                    const dScore = getIndicatorDeptScore(ind, sub.academicYear);
                     if (typeof dScore === 'number') {
                         scDept += dScore;
                         critDept += dScore;
@@ -296,7 +287,7 @@ const ReviewSubmission: React.FC = () => {
     // Calculate overall totals for the sticky header (safe: read-only computation)
     const overallScores = submission.partB.criteria.reduce(
         (acc, crit) => {
-            const s = calcCriterionScores(crit);
+            const s = calcCriterionScores(crit, submission.academicYear);
             return { deptTotal: acc.deptTotal + s.deptTotal, reviewTotal: acc.reviewTotal + s.reviewTotal };
         },
         { deptTotal: 0, reviewTotal: 0 }
@@ -349,7 +340,7 @@ const ReviewSubmission: React.FC = () => {
                 </div>
 
                 {submission.partB.criteria.map((criterion, critIndex) => {
-                    const critScores = calcCriterionScores(criterion);
+                    const critScores = calcCriterionScores(criterion, submission.academicYear);
                     return (
                     <div key={criterion.criteriaCode} className="bg-card rounded-lg shadow-sm border border-border">
                         <div className="p-4 border-b border-border flex flex-wrap justify-between items-center gap-2">
@@ -412,19 +403,19 @@ const ReviewSubmission: React.FC = () => {
                                                         <div className="text-center">
                                                             <label className="block text-xs font-medium text-muted-foreground">Dept. Score</label>
                                                             <p className="text-2xl font-bold text-foreground">
-                                                                {getIndicatorDeptScore(ind) ?? 'N/A'}
+                                                                {getIndicatorDeptScore(ind, submission.academicYear) ?? 'N/A'}
                                                             </p>
-                                                            {ind.indicatorCode?.startsWith('2.3.') && (ind.selfAssessedScoreGovt != null || ind.selfAssessedScoreNonGovt != null || ind.selfAssessedScoreInstitutional != null) && (
+                                                            {isDynamicScoringYear(submission.academicYear) && ind.indicatorCode?.startsWith('2.3.') && (ind.selfAssessedScoreGovt != null || ind.selfAssessedScoreNonGovt != null || ind.selfAssessedScoreInstitutional != null) && (
                                                                 <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
                                                                     Govt: {ind.selfAssessedScoreGovt ?? '-'} | Non-Govt: {ind.selfAssessedScoreNonGovt ?? '-'} | Inst: {ind.selfAssessedScoreInstitutional ?? '-'}
                                                                 </p>
                                                             )}
-                                                            {ind.indicatorCode === '4.2.1' && (ind.selfAssessedScoreWorkshopTraining != null || ind.selfAssessedScoreConferences != null || ind.selfAssessedScoreSeminar != null || ind.selfAssessedScoreFDP != null) && (
+                                                            {isDynamicScoringYear(submission.academicYear) && ind.indicatorCode === '4.2.1' && (ind.selfAssessedScoreWorkshopTraining != null || ind.selfAssessedScoreConferences != null || ind.selfAssessedScoreSeminar != null || ind.selfAssessedScoreFDP != null) && (
                                                                 <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
                                                                     W/T: {ind.selfAssessedScoreWorkshopTraining ?? '-'} | Conf: {ind.selfAssessedScoreConferences ?? '-'} | Sem: {ind.selfAssessedScoreSeminar ?? '-'} | FDP: {ind.selfAssessedScoreFDP ?? '-'}
                                                                 </p>
                                                             )}
-                                                            {NO_SCORE_INDICATORS.includes(ind.indicatorCode) && (
+                                                            {isNoScoreIndicatorForYear(ind.indicatorCode, submission.academicYear) && (
                                                                 <p className="text-[11px] text-muted-foreground italic leading-tight mt-0.5">
                                                                     Qualitative Metric
                                                                 </p>
@@ -432,7 +423,7 @@ const ReviewSubmission: React.FC = () => {
                                                         </div>
                                                         <div>
                                                             {(() => {
-                                                                const maxScore = INDICATOR_MAX_SCORES[ind.indicatorCode] ?? 4;
+                                                                const maxScore = getIndicatorMaxScore(ind.indicatorCode, submission.academicYear);
                                                                 return (
                                                                     <>
                                                                         <label className="block text-sm font-medium text-foreground mb-1">
