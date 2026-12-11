@@ -9,6 +9,7 @@ import RubricViewer from './RubricViewer';
 import GuidelinesViewer from './GuidelinesViewer';
 import Button from '../../../components/shared/Button';
 import toast from 'react-hot-toast';
+import { isDynamicScoringYear, isNoScoreIndicatorForYear } from '../../../utils/scoringRules';
 
 const IndicatorItem = ({ indicator, criterionCode, subCriteriaCode, isDisabled, onFileRemove }) => {
   const [isRubricModalOpen, setIsRubricModalOpen] = useState(false);
@@ -82,9 +83,10 @@ const IndicatorItem = ({ indicator, criterionCode, subCriteriaCode, isDisabled, 
     }
   };
 
-  const isCriterion23 = subCriteriaCode === '2.3' || indicator.indicatorCode?.startsWith('2.3.');
-  const isCriterion421 = indicator.indicatorCode === '4.2.1';
-  const isNoScoreIndicator = ['3.1.2', '3.1.3', '3.1.5'].includes(indicator.indicatorCode);
+  const useDynamicRules = isDynamicScoringYear(submission?.academicYear);
+  const isCriterion23 = useDynamicRules && (subCriteriaCode === '2.3' || indicator.indicatorCode?.startsWith('2.3.'));
+  const isCriterion421 = useDynamicRules && indicator.indicatorCode === '4.2.1';
+  const isNoScoreIndicator = isNoScoreIndicatorForYear(indicator.indicatorCode, submission?.academicYear);
 
   const rubricOptions = [
     { value: 4, label: "4 - Excellent" },

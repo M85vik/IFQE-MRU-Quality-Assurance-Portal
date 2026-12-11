@@ -11,7 +11,8 @@ const Submission = require('../models/Submission');
 const Indicator = require('../models/Indicator');
 const User = require('../models/User');
 const SubmissionWindow = require('../models/SubmissionWindow');
-const logger = require("../utils/logger.js")
+const logger = require("../utils/logger.js");
+const { isDynamicScoringYear } = require("../utils/scoringRules");
 
 // --- Service & Utility Imports ---
 
@@ -390,7 +391,10 @@ const updateSubmission = async (req, res) => {
                                     }
 
                                     // ⭐ Save self score
-                                    if (['3.1.2', '3.1.3', '3.1.5'].includes(latestInd.indicatorCode)) {
+                                    if (
+                                        isDynamicScoringYear(latestSub.academicYear) &&
+                                        ['3.1.2', '3.1.3', '3.1.5'].includes(latestInd.indicatorCode)
+                                    ) {
                                         latestInd.selfAssessedScore = null;
                                     } else if (reqInd.selfAssessedScore !== undefined) {
                                         latestInd.selfAssessedScore = reqInd.selfAssessedScore;

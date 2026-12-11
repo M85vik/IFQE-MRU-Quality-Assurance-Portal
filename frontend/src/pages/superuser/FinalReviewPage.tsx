@@ -8,6 +8,7 @@ import Input from '../../components/shared/Input';
 import { Check, Download, AlertCircle, Filter, Eye } from 'lucide-react';
 import useSecureDownloader from '../../hooks/useSecureDownloader';
 import toast from 'react-hot-toast';
+import { getIndicatorMaxScore, isDynamicScoringYear } from '../../utils/scoringRules';
 
 interface Indicator {
     indicatorCode: string;
@@ -66,14 +67,7 @@ interface Submission {
 }
 
 
-// Indicators that are NOT out of 4
-const INDICATOR_MAX_SCORES: Record<string, number> = {
-  '2.3.1': 12,
-  '2.3.2': 12,
-  '2.3.3': 12,
-  '2.3.4': 12,
-  '4.2.1': 16,
-};
+// Academic-year-aware indicator max scores are resolved via getIndicatorMaxScore().
 
 
 
@@ -195,7 +189,7 @@ const FinalReviewPage: React.FC = () => {
             submission.partB.criteria.forEach(c =>
                 c.subCriteria.forEach(sc =>
                     sc.indicators.forEach(ind => {
-                        const maxScore = INDICATOR_MAX_SCORES[ind.indicatorCode] ?? 4;
+                        const maxScore = getIndicatorMaxScore(ind.indicatorCode, submission.academicYear);
                         if (ind.finalScore != null) {
                             ind.finalScore = Math.min(ind.finalScore, maxScore);
                         }
@@ -418,12 +412,12 @@ const FinalReviewPage: React.FC = () => {
                                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                                                 <div className="space-y-3">
                                                     <p className="text-sm">Self-Assessed: <span className="font-bold">{ind.selfAssessedScore ?? 'N/A'}</span></p>
-                                                    {ind.indicatorCode?.startsWith('2.3.') && (ind.selfAssessedScoreGovt != null || ind.selfAssessedScoreNonGovt != null || ind.selfAssessedScoreInstitutional != null) && (
+                                                    {isDynamicScoringYear(submission.academicYear) && ind.indicatorCode?.startsWith('2.3.') && (ind.selfAssessedScoreGovt != null || ind.selfAssessedScoreNonGovt != null || ind.selfAssessedScoreInstitutional != null) && (
                                                         <p className="text-xs text-muted-foreground">
                                                             (Govt: {ind.selfAssessedScoreGovt ?? '-'}, Non-Govt: {ind.selfAssessedScoreNonGovt ?? '-'}, Inst: {ind.selfAssessedScoreInstitutional ?? '-'})
                                                         </p>
                                                     )}
-                                                    {ind.indicatorCode === '4.2.1' && (ind.selfAssessedScoreWorkshopTraining != null || ind.selfAssessedScoreConferences != null || ind.selfAssessedScoreSeminar != null || ind.selfAssessedScoreFDP != null) && (
+                                                    {isDynamicScoringYear(submission.academicYear) && ind.indicatorCode === '4.2.1' && (ind.selfAssessedScoreWorkshopTraining != null || ind.selfAssessedScoreConferences != null || ind.selfAssessedScoreSeminar != null || ind.selfAssessedScoreFDP != null) && (
                                                         <p className="text-xs text-muted-foreground">
                                                             (Workshop/Training: {ind.selfAssessedScoreWorkshopTraining ?? '-'}, Conf: {ind.selfAssessedScoreConferences ?? '-'}, Sem: {ind.selfAssessedScoreSeminar ?? '-'}, FDP: {ind.selfAssessedScoreFDP ?? '-'})
                                                         </p>
@@ -435,11 +429,11 @@ const FinalReviewPage: React.FC = () => {
                                                             htmlFor={`finalScore-${ind.indicatorCode}`}
                                                             className="block text-sm font-medium text-foreground mb-1"
                                                         >
-                                                            Final Score (Max: {INDICATOR_MAX_SCORES[ind.indicatorCode] ?? 4})
+                                                            Final Score (Max: {getIndicatorMaxScore(ind.indicatorCode, submission.academicYear)})
                                                         </label>
 
                                                         {(() => {
-                                                            const maxScore = INDICATOR_MAX_SCORES[ind.indicatorCode] ?? 4;
+                                                            const maxScore = getIndicatorMaxScore(ind.indicatorCode, submission.academicYear);
 
                                                             return (
                                                                 <select
